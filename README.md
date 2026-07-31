@@ -33,3 +33,7 @@ After the first successful online load, the service worker caches the core appli
 Live Meshtastic play requires Bluetooth. The Meshtastic web SDK is loaded from `esm.sh`; the service worker caches SDK files as they are requested, but a first-time live connection should be performed while online so those dependencies can be stored.
 
 When a new version is deployed, change `CACHE_VERSION` near the top of `service-worker.js` so installed clients receive the updated files.
+
+## Battle resync
+
+The **Resync Battle** action retransmits the latest meaningful event created by the current device and sends an `RS` control packet asking the opponent to retransmit their latest event. Receiving an `RS` packet does not send another `RS`, which prevents resync loops.

@@ -205,7 +205,7 @@ createApp( {
       <div class="arena-actions sticky-battle-actions">
         <button v-if="canLock" class="btn primary" @click="lockShape">Lock Shape ({{activeBattle.localShape.length}})</button>
         <button v-if="canAttack" class="btn pink" @click="sendAttack" :disabled="activeBattle.pendingTargets.length!==3">{{openingAttack ? 'Accept & Attack' : 'Attack'}} {{activeBattle.pendingTargets.length}}/3</button>
-        <button v-if="activeBattle.status!=='draft'" class="btn" @click="requestResend">Request Missing Event</button>
+        <button v-if="activeBattle.status!=='draft'" class="btn" @click="resyncBattle">Resync Battle</button>
       </div>
       <details class="card" style="margin-top:14px"><summary>Battle event log</summary><div v-for="e in orderedEvents" :key="e.seq" class="activity-row"><div class="node-avatar">{{e.type}}</div><div class="node-main"><div>#{{e.seq}} {{eventName(e.type)}}</div><div class="protocol">{{Protocol.encode(e)}}</div></div></div></details>
      </section>
@@ -996,10 +996,37 @@ createApp( {
       i<64;
       i++)add(i);
       return pool.slice(0, 3)
+    }, latestLocalBattleEvent(b) {
+      // Control packets are intentionally excluded. A resync should replay the
+      // latest meaningful event created by this device, not another resync.
+      return ordered(b)
+        .filter(event=>event.local&& !['RI', 'RS'].includes(event.type))
+        .at(-1)||null
+    }, resendLatestLocalEvent(b, reason='manual resync') {
+      const latest=this.latestLocalBattleEvent(b);
+      if(!latest) {
+        this.log('No local battle event available to resend', {battle:b.id, reason});
+        return false
+      }
+      this.log('Resending latest local battle event', {
+        battle:b.id, sequence:latest.seq, type:latest.type, reason
+      });
+      this.sendEvent(b, latest);
+      return true
     }, applyRemoteEvent(e, from) {
       let b=this.battles.find(x=>x.id===e.game);
       if(e.type==='I'&&b?.role==='P1') {
         this.log('Outgoing invite echo ignored', e);
+        return
+      }if(e.type==='RS') {
+        // A resync request is deliberately one-way: replay our latest event,
+        // but do not send another RS packet back and create a loop.
+        if(!b)return this.log('Resync request for unknown battle', e);
+        this.log('Remote resync requested', {battle:b.id, from});
+        this.resendLatestLocalEvent(b, 'remote resync request');
+        this.showToast('Battle resynced', `Latest update resent to ${b.opponentName}.`, 'info', {
+          battleId:b.id, duration:3200
+        });
         return
       }if(e.type==='RI') {
         if(!b)return this.log('Resend request for unknown battle', e);
@@ -1069,9 +1096,23 @@ createApp( {
         game:b.id, seq:0, type, payload, at:now(), local:true
       };
       this.sendEvent(b, e)
-    }, requestResend() {
+    }, resyncBattle() {
       const b=this.activeBattle;
-      if(b)this.sendControl(b, 'RI', nextSeq(b).toString(36))
+      if(!b)return;
+
+      // First replay this device's latest meaningful event. Then ask the other
+      // player to do the same. The recipient handles RS without replying with
+      // another RS packet, preventing an endless resync loop.
+      const resent=this.resendLatestLocalEvent(b, 'manual resync');
+      this.sendControl(b, 'RS', 'LATEST');
+      this.showToast(
+        'Resync started',
+        resent
+          ? `Your latest update was resent. ${b.opponentName} was asked to resend theirs.`
+          : `${b.opponentName} was asked to resend their latest update.`,
+        'info',
+        {battleId:b.id, duration:4500}
+      )
     }, attackHistoryAgainstEnemy(b) {
       return this.attacksAgainstRole(b, b.role==='P1'?'P2':'P1')
     }, attacksAgainstRole(b, defender) {
@@ -1146,7 +1187,7 @@ createApp( {
       }:null
     }, eventName(t) {
       return( {
-        I:'Invite', A:'Legacy accept', D:'Decline / Delete', T:'Attack', O:'Outcome', RI:'Resend request', GO:'Game over'
+        I:'Invite', A:'Legacy accept', D:'Decline / Delete', T:'Attack', O:'Outcome', RI:'Missing event request', RS:'Battle resync', GO:'Game over'
       })[t]||t
     }, showToast(title, message='', kind='info', opts= {
     }) {
