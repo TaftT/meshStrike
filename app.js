@@ -206,7 +206,7 @@ createApp( {
       <div class="footer">
     <a href="https://topedgedev.com" target="_blank" rel="noopener noreferrer" class="footer-link">
       <img src="https://topedgedev.com/topedgedevlogolight.png" alt="TopEdge Dev Logo" class="footer-logo" />
-      <span>Built by TopEdge Dev V1.1.7</span>
+      <span>Built by TopEdge Dev V1.1.8</span>
     </a>
   </div>
      </section>
@@ -1243,7 +1243,36 @@ createApp( {
         });
         this.battles.push(b)
       }if(u32(b.opponentNum)!==from)return this.log('Sender mismatch', e);
-      if(eventBySeq(b, e.seq)) {
+      const existing=eventBySeq(b, e.seq);
+      if(existing) {
+        // If both radios attacked on the same sequence, do not drop the remote
+        // attack silently. Respond with a direct outcome for that remote attack
+        // so both sides can recover from "processing attack" deadlock.
+        if(e.type==='T'&&existing.type==='T'&&existing.local===true) {
+          const cells=decodeCells(e.payload);
+          let mask=0;
+          cells.forEach((c, i)=> {
+            if(b.localShape.includes(c))mask|=1<<i
+          });
+          const collisionOutcome= {
+            game:b.id,
+            seq:e.seq+1,
+            type:'O',
+            payload:`${e.seq.toString(36)}.${mask.toString(36)}`,
+            at:now(),
+            local:true
+          };
+          this.log('Attack sequence collision recovered', {
+            battle:b.id, seq:e.seq, from, payload:e.payload
+          });
+          this.activityAdd(`${b.opponentName}: Attack collision recovered`, 'SYNC');
+          this.sendEvent(b, collisionOutcome);
+          this.showToast('Collision recovered', `Both nodes attacked at sequence ${e.seq.toString(36)}. Outcome was sent to ${b.opponentName}.`, 'warn', {
+            battleId:b.id,
+            duration:4200
+          });
+          return
+        }
         this.log('Duplicate event ignored', e);
         return
       }const expected=nextSeq(b);
