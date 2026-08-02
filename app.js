@@ -116,10 +116,14 @@ function blankBattle(o= {
   return {
     id:o.id||uid(), ownerKey:o.ownerKey||null, opponentNum:u32(o.opponentNum||0), opponentName:o.opponentName||'Unknown node', role:o.role||'P1', shapeSize:o.shapeSize||0, localShape:[], locked:false, status:o.status||'draft', events:[], pendingTargets:[], createdAt:now(), updatedAt:now(), winner:null, lastError:'', messageStatus:'', remoteLastSeen:0, recoveryTimer:null
   }
-} function eventBySeq(b, seq) {
-  return b.events.find(e=>e.seq===seq)
-} function ordered(b) {
-  return [...b.events].sort((a, c)=>a.seq-c.seq)
+} function isControlType(type) {
+  return type==='RS'||type==='RI'
+} function eventBySeq(b, seq, includeControl=false) {
+  const source=includeControl?b.events:b.events.filter(e=>!isControlType(e.type));
+  return source.find(e=>e.seq===seq)
+} function ordered(b, includeControl=false) {
+  const source=includeControl?b.events:b.events.filter(e=>!isControlType(e.type));
+  return [...source].sort((a, c)=>a.seq-c.seq)
 } function nextSeq(b) {
   const es=ordered(b);
   let n=0;
@@ -127,6 +131,14 @@ function blankBattle(o= {
     if(e.seq===n)n++;
     else if(e.seq>n)break
   }return n
+} function nextControlSeq(b) {
+  const CONTROL_SEQ_BASE=0x100000;
+  const controls=ordered(b, true)
+    .filter(e=>isControlType(e.type)||e.type==='D')
+    .map(e=>Number(e.seq))
+    .filter(n=>Number.isFinite(n)&&n>=CONTROL_SEQ_BASE);
+  if(!controls.length)return CONTROL_SEQ_BASE;
+  return Math.max(...controls)+1
 } function attacks(b) {
   return ordered(b).filter(e=>e.type==='T')
 } function outcomes(b) {
@@ -194,7 +206,7 @@ createApp( {
       <div class="footer">
     <a href="https://topedgedev.com" target="_blank" rel="noopener noreferrer" class="footer-link">
       <img src="https://topedgedev.com/topedgedevlogolight.png" alt="TopEdge Dev Logo" class="footer-logo" />
-      <span>Built by TopEdge Dev V1.1.0</span>
+      <span>Built by TopEdge Dev V1.1.7</span>
     </a>
   </div>
      </section>
@@ -301,7 +313,7 @@ createApp( {
       return this.activeBattle?stateOf(this.activeBattle): {
       }
     }, orderedEvents() {
-      return this.activeBattle?ordered(this.activeBattle):[]
+      return this.activeBattle?ordered(this.activeBattle, true):[]
     }, incomingInvite() {
       return this.scopedBattles.find(b=>b.role==='P2'&&stateOf(b).phase==='invited'&&b.status==='invited'&&!b.locked)||null
     }, hasUsableConnection() {
@@ -1020,11 +1032,12 @@ createApp( {
         }));
         setTimeout(()=> {
           if(!finished) {
-            x.b.messageStatus='sent';
-            this.log('OUT released without waiting for SDK acknowledgement', {
+            this.log('OUT fallback: released without SDK acknowledgement', {
               id:x.id
             });
-            release()
+            done('sent', {
+              id:x.id, fallback:true
+            })
           }
         }, 1800)
       }catch(e) {
@@ -1151,6 +1164,17 @@ createApp( {
           b=legacy
         }
       }
+      if(!b) {
+        const sameId=this.battles.filter(x=>x.id===e.game);
+        const compatible=sameId.find(x=>from===0||u32(x.opponentNum)===u32(from))||(sameId.length===1?sameId[0]:null);
+        if(compatible) {
+          compatible.ownerKey=ownerKey;
+          b=compatible;
+          this.log('Battle ownership reconciled for incoming event', {
+            battle:e.game, from, ownerKey
+          })
+        }
+      }
       if(e.type==='I'&&b?.role==='P1') {
         this.log('Outgoing invite echo ignored', e);
         return
@@ -1158,6 +1182,9 @@ createApp( {
         // A resync request is deliberately one-way: replay our latest event,
         // but do not send another RS packet back and create a loop.
         if(!b)return this.log('Resync request for unknown battle', e);
+        b.events.push({
+          ...e, at:now(), local:false
+        });
         b.updatedAt=now();
         b.remoteLastSeen=now();
         this.log('Remote resync requested', {battle:b.id, from});
@@ -1170,6 +1197,9 @@ createApp( {
         return
       }if(e.type==='RI') {
         if(!b)return this.log('Resend request for unknown battle', e);
+        b.events.push({
+          ...e, at:now(), local:false
+        });
         b.updatedAt=now();
         b.remoteLastSeen=now();
         this.activityAdd(`${b.opponentName}: ${this.eventName(e.type)}`, 'RX');
@@ -1258,10 +1288,12 @@ createApp( {
         })
       }
     }, sendControl(b, type, payload) {
-      const controlSeq=nextSeq(b);
+      const controlSeq=nextControlSeq(b);
       const e= {
         game:b.id, seq:controlSeq, type, payload, at:now(), local:true
       };
+      b.events.push(e);
+      b.updatedAt=now();
       this.sendEvent(b, e)
     }, resyncBattle() {
       if(!this.ensureLiveAction('resync battles'))return;
