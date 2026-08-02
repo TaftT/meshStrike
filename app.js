@@ -43,7 +43,23 @@ const APP='MS1', MAX_CHARS=200, BOARD=64;
 const now=()=>Date.now();
 const uid=(n=6)=>Math.random().toString(36).slice(2, 2+n).toUpperCase();
 const u32=n=>Number(n)>>>0;
+const parseNodeNum=v=> {
+  if(v==null)return null;
+  if(typeof v==='number'&&Number.isFinite(v))return u32(v);
+  if(typeof v==='string') {
+    const raw=v.trim();
+    if(!raw)return null;
+    if(raw.startsWith('!')) {
+      const hex=parseInt(raw.slice(1), 16);
+      if(Number.isFinite(hex))return u32(hex)
+    }
+    const n=Number(raw);
+    if(Number.isFinite(n))return u32(n)
+  }
+  return null
+};
 const fmtTime=t=>t?new Date(t).toLocaleString():'Unknown';
+const formatPercent=v=>v==null||v===''?'Unknown':Number.isFinite(Number(v))?`${Math.round(Number(v))}%`:'Unknown';
 const cellCode=i=>Number(i).toString(36);
 const parseCell=s=>parseInt(s, 36);
 const encodeCells=a=>a.map(cellCode).join('.');
@@ -98,7 +114,7 @@ const Protocol= {
 function blankBattle(o= {
 }) {
   return {
-    id:o.id||uid(), opponentNum:u32(o.opponentNum||0), opponentName:o.opponentName||'Unknown node', role:o.role||'P1', shapeSize:o.shapeSize||0, localShape:[], locked:false, status:o.status||'draft', events:[], pendingTargets:[], createdAt:now(), updatedAt:now(), winner:null, lastError:'', messageStatus:'', remoteLastSeen:0, recoveryTimer:null
+    id:o.id||uid(), ownerKey:o.ownerKey||null, opponentNum:u32(o.opponentNum||0), opponentName:o.opponentName||'Unknown node', role:o.role||'P1', shapeSize:o.shapeSize||0, localShape:[], locked:false, status:o.status||'draft', events:[], pendingTargets:[], createdAt:now(), updatedAt:now(), winner:null, lastError:'', messageStatus:'', remoteLastSeen:0, recoveryTimer:null
   }
 } function eventBySeq(b, seq) {
   return b.events.find(e=>e.seq===seq)
@@ -171,14 +187,14 @@ createApp( {
      <div v-if="page!=='arena'" class="desktop-dashboard">
      <section :class="{'mobile-page-hidden':page!=='node'}">
       <div class="hero"><div class="eyebrow">Operator console</div><h1>My Node</h1></div>
-      <div class="card"><h2>{{connected?'Connected Node':'No Node Connected'}}</h2><div v-if="connected"><div class="node-name">{{myNodeDetails.longName||myNodeName}}</div><div class="node-meta">{{myNodeDetails.shortName||'—'}} · {{nodeId(myNodeNum)}} · {{myNodeNum??'Unknown number'}}</div><div class="detail-grid" style="margin-top:14px"><div class="detail-item"><span>Connection</span><strong>{{connectionStage}}</strong></div><div class="detail-item"><span>Nodes loaded</span><strong>{{nodes.length}}</strong></div><div class="detail-item"><span>Hardware</span><strong>{{myNodeDetails.hardware||'Unknown'}}</strong></div><div class="detail-item"><span>Role</span><strong>{{myNodeDetails.role||'Unknown'}}</strong></div><div class="detail-item"><span>Battery</span><strong>{{formatBattery(myNodeDetails)}}</strong></div><div class="detail-item"><span>Last heard</span><strong>{{myNodeDetails.lastSeen?relative(myNodeDetails.lastSeen):'Now'}}</strong></div></div></div><p v-else class="muted">Connect a Meshtastic node with Web Bluetooth, or enter demo mode.</p><div class="arena-actions" style="justify-content:flex-start;margin-top:14px"><button v-if="!connected" class="btn primary" @click="connect" :disabled="connecting">{{connecting ? connectionStage + ' · ' + realNodesReceived + ' nodes' : 'Connect Node'}}</button><button v-if="!connected" class="btn pink" @click="startDemo" :disabled="connecting">Demo Mode</button><button v-if="connected" class="btn danger" @click="disconnect">Disconnect · {{nodes.length}} nodes</button></div></div>
-      <div class="grid cols-2" style="margin-top:14px"><div class="metric"><span>Victories</span><strong>{{profile.wins}}</strong></div><div class="metric"><span>Losses</span><strong>{{profile.losses}}</strong></div></div>
-      <div class="card" style="margin-top:14px"><h2>Activity</h2><div v-if="!activity.length" class="empty">No activity yet.</div><div v-for="a in activity" :key="a.id" class="activity-row"><div class="node-avatar">{{a.kind}}</div><div class="node-main"><div>{{a.text}}</div><div class="node-meta">{{fmt(a.at)}}</div></div></div></div>
-      <details class="card" style="margin-top:14px"><summary>Developer diagnostics</summary><div class="arena-actions" style="justify-content:flex-start;margin:12px 0"><button class="btn" @click="logs=[]">Clear</button><button class="btn" @click="copyLogs">Copy</button></div><div class="logs"><div v-for="l in logs" :key="l.id" class="log-line">[{{new Date(l.at).toLocaleTimeString()}}] {{l.text}}<span v-if="l.data"> {{safeJson(l.data)}}</span></div></div><h3 style="margin-top:14px">Raw state</h3><div class="logs">{{safeJson({connected,myNodeNum,nodes,battles})}}</div></details>
+        <div class="card"><h2>{{connected?'Connected Node':'No Node Connected'}}</h2><div v-if="connected"><div class="node-name">{{myNodeDetails.longName||myNodeName}}</div><div class="node-meta">{{myNodeDetails.shortName||'—'}} · {{nodeId(myNodeNum)}} · {{myNodeNum??'Unknown number'}}</div><div class="detail-grid" style="margin-top:14px"><div class="detail-item"><span>Connection</span><strong>{{connectionStage}}</strong></div><div class="detail-item"><span>Nodes loaded</span><strong>{{nodes.length}}</strong></div><div class="detail-item"><span>Hardware</span><strong>{{myNodeDetails.hardware||'Unknown'}}</strong></div><div class="detail-item"><span>Role</span><strong>{{myNodeDetails.role||'Unknown'}}</strong></div><div class="detail-item"><span>Battery</span><strong>{{formatBattery(myNodeDetails)}}</strong></div><div class="detail-item"><span>Channel</span><strong>{{myNodeDetails.channel??'Unknown'}}</strong></div><div class="detail-item"><span>Air util</span><strong>{{myNodeDetails.airUtil==null&&myNodeDetails.channelUtil==null?'Unknown':Math.round(Number(myNodeDetails.airUtil??myNodeDetails.channelUtil)) + '%'}}</strong></div><div class="detail-item"><span>Last heard</span><strong>{{myNodeDetails.lastSeen?relative(myNodeDetails.lastSeen):'Now'}}</strong></div></div></div><p v-else class="muted">Connect a Meshtastic node with Web Bluetooth, or enter demo mode.</p><div class="arena-actions" style="justify-content:flex-start;margin-top:14px"><button v-if="!connected" class="btn primary" @click="connect" :disabled="connecting">{{connecting ? connectionStage + ' · ' + realNodesReceived + ' nodes' : 'Connect Node'}}</button><button v-if="!connected" class="btn pink" @click="startDemo" :disabled="connecting">Demo Mode</button><button v-if="connected" class="btn danger" @click="disconnect">Disconnect · {{nodes.length}} nodes</button></div></div>
+      <div class="grid cols-4" style="margin-top:14px"><div class="metric"><span>Victories</span><strong>{{profile.wins}}</strong></div><div class="metric"><span>Losses</span><strong>{{profile.losses}}</strong></div><div class="metric"><span>Messages sent</span><strong>{{messagesSentSinceConnect}}</strong></div><div class="metric"><span>Messages received</span><strong>{{messagesReceivedSinceConnect}}</strong></div></div>
+      <div class="card activity-card" style="margin-top:14px"><h2>Activity</h2><div class="activity-list"><div v-if="!activity.length" class="empty">No activity yet.</div><div v-for="a in activity" :key="a.id" class="activity-row"><div class="node-avatar">{{a.kind}}</div><div class="node-main"><div>{{a.text}}</div><div class="node-meta">{{fmt(a.at)}}</div></div></div></div></div>
+      <details class="card" style="margin-top:14px"><summary>Developer diagnostics</summary><div class="arena-actions" style="justify-content:flex-start;margin:12px 0"><button class="btn" @click="logs=[]">Clear</button><button class="btn" @click="copyLogs">Copy</button></div><div class="logs"><div v-for="l in logs" :key="l.id" class="log-line">[{{new Date(l.at).toLocaleTimeString()}}] {{l.text}}<span v-if="l.data"> {{safeJson(l.data)}}</span></div></div><h3 style="margin-top:14px">Raw state</h3><div class="logs">{{safeJson({connected,myNodeNum,messagesSentSinceConnect,messagesReceivedSinceConnect,nodes,battles})}}</div></details>
       <div class="footer">
     <a href="https://topedgedev.com" target="_blank" rel="noopener noreferrer" class="footer-link">
       <img src="https://topedgedev.com/topedgedevlogolight.png" alt="TopEdge Dev Logo" class="footer-logo" />
-      <span>Built by TopEdge Dev</span>
+      <span>Built by TopEdge Dev V1.1.0</span>
     </a>
   </div>
      </section>
@@ -187,50 +203,57 @@ createApp( {
       <template v-if="connected">
        <div class="hero"><div class="eyebrow">Mesh contacts</div><h1>Nodes</h1></div>
        <div class="grid cols-4"><div v-for="m in nodeMetrics" :key="m.key" class="metric" :class="{active:nodeFilter===m.key}" @click="nodeFilter=m.key"><span>{{m.label}}</span><strong>{{m.value}}</strong></div></div>
-       <div class="card" style="margin-top:14px"><input class="search" v-model="search" placeholder="Search short name, long name, node ID…"><div v-if="!pagedNodes.length" class="empty">No matching nodes.</div><div v-for="n in pagedNodes" :key="n.num" class="node-row clickable" @click="viewNode(n)"><div class="node-avatar">{{initials(n.shortName||n.name)}}</div><div class="node-main"><div class="node-name">{{n.name}} <span v-if="n.shortName" class="muted">· {{n.shortName}}</span></div><div class="node-meta">{{nodeId(n.num)}} · Seen {{relative(n.lastSeen)}}</div><span v-if="battleBadge(n)" class="badge" :class="battleBadge(n).class">{{battleBadge(n).text}}</span></div><button class="btn favorite-btn" :class="{active:isFavorite(n)}" @click.stop="toggleFavorite(n)" :title="isFavorite(n)?'Remove favorite':'Add favorite'">{{isFavorite(n)?'★':'☆'}}</button><button class="btn primary" @click.stop="inviteNode(n)">Invite</button></div><div class="pager"><button class="btn" @click="nodePage--" :disabled="nodePage<=1">←</button><span>{{nodePage}} / {{nodePages}}</span><button class="btn" @click="nodePage++" :disabled="nodePage>=nodePages">→</button></div></div>
+        <div class="card" style="margin-top:14px"><input class="search" v-model="search" placeholder="Search short name, long name, node ID…"><div v-if="!pagedNodes.length" class="empty">No matching nodes.</div><div v-for="n in pagedNodes" :key="n.num" class="node-row clickable" @click="viewNode(n)"><div class="node-avatar">{{initials(n.shortName||n.name)}}</div><div class="node-main"><div class="node-name">{{n.name}} <span v-if="n.shortName" class="muted">· {{n.shortName}}</span></div><div class="node-meta">{{nodeId(n.num)}} · Seen {{relative(n.lastSeen)}} · Ch {{n.channel??'Unknown'}} · Air {{n.airUtil==null&&n.channelUtil==null?'Unknown':Math.round(Number(n.airUtil??n.channelUtil)) + '%'}}</div><span v-if="battleBadge(n)" class="badge" :class="battleBadge(n).class">{{battleBadge(n).text}}</span></div><button class="btn favorite-btn" :class="{active:isFavorite(n)}" @click.stop="toggleFavorite(n)" :title="isFavorite(n)?'Remove favorite':'Add favorite'">{{isFavorite(n)?'★':'☆'}}</button><button class="btn primary" @click.stop="inviteNode(n)">Invite</button></div><div class="pager"><button class="btn" @click="nodePage--" :disabled="nodePage<=1">←</button><span>{{nodePage}} / {{nodePages}}</span><button class="btn" @click="nodePage++" :disabled="nodePage>=nodePages">→</button></div></div>
       </template>
       <template v-else><div class="hero"><div class="eyebrow">Training simulation</div><h1>How to Play</h1></div><div class="demo-banner">Connect a node for real mesh play. The interactive demo uses simulated packets.</div><div class="grid cols-2"><div class="card rules"><h2>Rules</h2><ol><li>Invite a node and build one connected shape of 2–24 squares.</li><li>Your opponent builds a shape with the same number of squares.</li><li>Each attack targets exactly three squares.</li><li>The defender returns only hit or miss outcomes.</li><li>Destroy every square to win.</li></ol><button class="btn pink" @click="startDemo">Launch Interactive Demo</button></div><div class="card"><h2>Protocol Preview</h2><p class="muted">Compact event packets stay well below 200 characters.</p><div class="protocol">MS1|A7Q2XZ|0|I|12<br>MS1|A7Q2XZ|1|A<br>MS1|A7Q2XZ|2|T|3.a.1r<br>MS1|A7Q2XZ|3|O|2.5</div></div></div></template>
      </section>
 
-     <section :class="{'mobile-page-hidden':page!=='battles'}">
-      <div class="hero"><div class="eyebrow">Combat registry</div><h1>Battles</h1></div><div class="card"><div v-if="!battles.length" class="empty">No battles yet.</div><div v-for="b in sortedBattles" :key="b.id" class="battle-row" @click="openBattle(b.id)" style="cursor:pointer"><div class="node-avatar">{{b.role}}</div><div class="node-main"><div class="node-name">{{b.opponentName}}</div><div class="node-meta">{{b.id}} · {{battleSummary(b)}}</div><span class="badge" :class="battleClass(b)">{{battleStatus(b)}}</span></div><button class="btn">Open</button></div></div>
+    <section :class="{'mobile-page-hidden':page!=='battles'}">
+     <div class="hero"><div class="eyebrow">Combat registry</div><h1>Battles</h1></div><div class="card"><div v-if="!canDoNodeActions" class="empty">Connect a node or start Demo Mode to access battles.</div><div v-else-if="!sortedBattles.length" class="empty">No battles yet.</div><div v-for="b in sortedBattles" :key="b.id" class="battle-row" :class="{locked:!canDoNodeActions}" @click="canDoNodeActions&&openBattle(b.id)" style="cursor:pointer"><div class="node-avatar">{{b.role}}</div><div class="node-main"><div class="node-name">{{b.opponentName}}</div><div class="node-meta">{{b.id}} · {{battleSummary(b)}}</div><span class="badge" :class="battleClass(b)">{{battleStatus(b)}}</span></div><button class="btn" :disabled="!canDoNodeActions">Open</button></div></div>
      </section>
      </div>
 
      <section v-if="page==='arena' && activeBattle" class="arena">
-      <div class="arena-head"><div><div class="eyebrow">Battle {{activeBattle.id}}</div><h1 style="margin:2px 0">{{activeBattle.opponentName}}</h1><div class="muted">You are {{activeBattle.role}} · Shape size {{battleState.size||activeBattle.localShape.length||'—'}}</div></div><div class="spacer"></div><span class="badge" :class="battleClass(activeBattle)">{{battleStatus(activeBattle)}}</span><details class="danger-menu"><summary class="icon-btn" title="Battle options">⋮</summary><div class="danger-panel"><strong>Battle options</strong><p class="muted" style="font-size:12px">Ending a battle notifies the opponent and permanently deletes your local copy.</p><button class="btn danger" style="width:100%" @click="endDeleteBattle(activeBattle)">End & Delete Battle</button></div></details></div>
+      <div class="arena-head"><div><div class="eyebrow">Battle {{activeBattle.id}}</div><div class="battle-title-row"><h1 style="margin:2px 0">{{activeBattle.opponentName}}</h1><button v-if="activeBattle.status!=='draft'" class="btn btn-subtle" @click="resyncBattle" :disabled="resyncCooldownSeconds>0">{{resyncCooldownSeconds>0 ? 'Resync in ' + resyncCooldownSeconds + 's' : 'Resync'}}</button></div><div class="muted">You are {{activeBattle.role}} · Shape size {{battleState.size||activeBattle.localShape.length||'—'}}</div></div><div class="spacer"></div><span class="badge" :class="battleClass(activeBattle)">{{battleStatus(activeBattle)}}</span><details class="danger-menu"><summary class="icon-btn" title="Battle options">⋮</summary><div class="danger-panel"><strong>Battle options</strong><p class="muted" style="font-size:12px">Ending a battle notifies the opponent and permanently deletes your local copy.</p><button class="btn danger" style="width:100%" @click="endDeleteBattle(activeBattle)">End & Delete Battle</button></div></details></div>
       <div v-if="arenaNotice" class="notice" :class="arenaNotice.kind">{{arenaNotice.text}}</div>
       <div class="board-wrap"><div class="board-title"><strong>Opponent Grid</strong><span>{{enemyHits}} / {{battleState.size||0}} hits</span></div><div class="board"><button v-for="i in 64" :key="'e'+i" class="cell" :class="enemyCellClass(i-1)" @click="toggleTarget(i-1)"></button></div></div>
       <div class="board-wrap"><div class="board-title"><strong>Your Grid</strong><span v-if="!activeBattle.locked">Shape {{activeBattle.localShape.length}} / {{activeBattle.role==='P2' ? battleState.size : 24}}</span><span v-else>{{myHits}} / {{battleState.size||activeBattle.localShape.length||0}} hits</span></div><div class="board"><button v-for="i in 64" :key="'m'+i" class="cell" :class="myCellClass(i-1)" @click="toggleShape(i-1)"></button></div></div>
       <div class="arena-actions sticky-battle-actions">
         <button v-if="canLock" class="btn primary" @click="lockShape">Lock Shape ({{activeBattle.localShape.length}})</button>
         <button v-if="canAttack" class="btn pink" @click="sendAttack" :disabled="activeBattle.pendingTargets.length!==3">{{openingAttack ? 'Accept & Attack' : 'Attack'}} {{activeBattle.pendingTargets.length}}/3</button>
-        <button v-if="activeBattle.status!=='draft'" class="btn" @click="resyncBattle">Resync Battle</button>
       </div>
       <details class="card" style="margin-top:14px"><summary>Battle event log</summary><div v-for="e in orderedEvents" :key="e.seq" class="activity-row"><div class="node-avatar">{{e.type}}</div><div class="node-main"><div>#{{e.seq}} {{eventName(e.type)}}</div><div class="protocol">{{Protocol.encode(e)}}</div></div></div></details>
      </section>
     </main>
     <div v-if="selectedNode" class="modal" @click.self="selectedNode=null"><div class="modal-card"><div style="display:flex;align-items:flex-start;gap:12px"><div class="node-avatar">{{initials(selectedNode.shortName||selectedNode.name)}}</div><div class="node-main"><div class="eyebrow">Mesh node</div><h2 style="margin:2px 0">{{selectedNode.longName||selectedNode.name}}</h2><div class="muted">{{selectedNode.shortName||'No short name'}} · {{selectedNode.id||nodeId(selectedNode.num)}}</div></div><button class="icon-btn" @click="selectedNode=null">×</button></div><div class="detail-grid" style="margin-top:16px"><div class="detail-item"><span>Node number</span><strong>{{selectedNode.num}}</strong></div><div class="detail-item"><span>Last seen</span><strong>{{relative(selectedNode.lastSeen)}}</strong></div><div class="detail-item"><span>SNR</span><strong>{{selectedNode.snr??'Unknown'}}</strong></div><div class="detail-item"><span>RSSI</span><strong>{{selectedNode.rssi??'Unknown'}}</strong></div><div class="detail-item"><span>Battery</span><strong>{{formatBattery(selectedNode)}}</strong></div><div class="detail-item"><span>Voltage</span><strong>{{selectedNode.voltage?selectedNode.voltage+' V':'Unknown'}}</strong></div><div class="detail-item"><span>Hardware</span><strong>{{selectedNode.hardware||'Unknown'}}</strong></div><div class="detail-item"><span>Role</span><strong>{{selectedNode.role||'Unknown'}}</strong></div><div class="detail-item"><span>Hops away</span><strong>{{selectedNode.hops??'Unknown'}}</strong></div><div class="detail-item"><span>Channel</span><strong>{{selectedNode.channel??'Unknown'}}</strong></div><div class="detail-item"><span>Latitude</span><strong>{{selectedNode.latitude??'Unknown'}}</strong></div><div class="detail-item"><span>Longitude</span><strong>{{selectedNode.longitude??'Unknown'}}</strong></div></div><div class="arena-actions" style="margin-top:16px"><button class="btn favorite-btn" :class="{active:isFavorite(selectedNode)}" @click="toggleFavorite(selectedNode)">{{isFavorite(selectedNode)?'★ Favorite':'☆ Favorite'}}</button><button class="btn primary" @click="inviteSelectedNode">Invite to Battle</button></div></div></div>
-    <nav v-if="page!=='arena'" class="bottom-nav"><button class="nav-btn" :class="{active:page==='node'}" @click="page='node'">⌁<span>My Node</span></button><button class="nav-btn" :class="{active:page==='nodes'}" @click="page='nodes'">⌾<span>Nodes</span></button><button class="nav-btn" :class="{active:page==='battles'}" @click="page='battles'">⚔<span>Battles</span></button></nav>
+      <div v-if="selectedNode" class="modal" @click.self="selectedNode=null"><div class="modal-card"><div style="display:flex;align-items:flex-start;gap:12px"><div class="node-avatar">{{initials(selectedNode.shortName||selectedNode.name)}}</div><div class="node-main"><div class="eyebrow">Mesh node</div><h2 style="margin:2px 0">{{selectedNode.longName||selectedNode.name}}</h2><div class="muted">{{selectedNode.shortName||'No short name'}} · {{selectedNode.id||nodeId(selectedNode.num)}}</div></div><button class="icon-btn" @click="selectedNode=null">×</button></div><div class="detail-grid" style="margin-top:16px"><div class="detail-item"><span>Node number</span><strong>{{selectedNode.num}}</strong></div><div class="detail-item"><span>Last seen</span><strong>{{relative(selectedNode.lastSeen)}}</strong></div><div class="detail-item"><span>SNR</span><strong>{{selectedNode.snr??'Unknown'}}</strong></div><div class="detail-item"><span>RSSI</span><strong>{{selectedNode.rssi??'Unknown'}}</strong></div><div class="detail-item"><span>Battery</span><strong>{{formatBattery(selectedNode)}}</strong></div><div class="detail-item"><span>Voltage</span><strong>{{selectedNode.voltage?selectedNode.voltage+' V':'Unknown'}}</strong></div><div class="detail-item"><span>Hardware</span><strong>{{selectedNode.hardware||'Unknown'}}</strong></div><div class="detail-item"><span>Role</span><strong>{{selectedNode.role||'Unknown'}}</strong></div><div class="detail-item"><span>Hops away</span><strong>{{selectedNode.hops??'Unknown'}}</strong></div><div class="detail-item"><span>Channel</span><strong>{{selectedNode.channel??'Unknown'}}</strong></div><div class="detail-item"><span>Air util</span><strong>{{selectedNode.airUtil==null&&selectedNode.channelUtil==null?'Unknown':Math.round(Number(selectedNode.airUtil??selectedNode.channelUtil)) + '%'}}</strong></div><div class="detail-item"><span>Latitude</span><strong>{{selectedNode.latitude??'Unknown'}}</strong></div><div class="detail-item"><span>Longitude</span><strong>{{selectedNode.longitude??'Unknown'}}</strong></div></div><div class="arena-actions" style="margin-top:16px"><button class="btn favorite-btn" :class="{active:isFavorite(selectedNode)}" @click="toggleFavorite(selectedNode)">{{isFavorite(selectedNode)?'★ Favorite':'☆ Favorite'}}</button><button class="btn primary" @click="inviteSelectedNode">Invite to Battle</button></div></div></div>
+    <nav v-if="page!=='arena'" class="bottom-nav"><button class="nav-btn" :class="{active:page==='node'}" @click="goToPage('node')">⌁<span>My Node</span></button><button class="nav-btn" :class="{active:page==='nodes'}" @click="goToPage('nodes')">⌾<span>Nodes</span></button><button class="nav-btn" :class="{active:page==='battles'}" @click="goToPage('battles')">⚔<span>Battles</span></button></nav>
     <div v-if="showWelcomeModal" class="modal" @click.self="closeWelcome">
     <div class="modal-card welcome-card">
       <div class="welcome-brand">
-        <p class="welcome-kicker">A TopEdge Dev experiment</p>
+        <p class="welcome-kicker">A TopEdge Dev Product</p>
         <h2>Welcome to MeshStrike</h2>
       </div>
 
       <h3>Battle across the mesh</h3>
       <p>MeshStrike turns Meshtastic communication into a Battleship-style strategy game played directly between connected nodes.</p>
 
-      <div class="welcome-logo-row">
-        <img src="https://topedgedev.com/topedgedevlogolight.png" alt="TopEdge Dev" class="welcome-logo" />
-      </div>
+      <h3>Built by TopEdgeDev</h3>
+      <p> If you have a passion project they would like to start, reach out to us on our website <a href="https://topedgedev.com" target="_blank" rel="noopener noreferrer" class=""><strong>TopEdgeDev.com</strong></a>.</p>
+        <a href="https://topedgedev.com" target="_blank" rel="noopener noreferrer" class="">
+        <div class="welcome-logo-row">
+          <img src="https://topedgedev.com/topedgedevlogolight.png" alt="TopEdgeDev" class="welcome-logo" />
+        </div>
+      </a>
+
+      <h3>Meshtastic Devices</h3>
+      <p>Meshtastic nodes like Heltec are small, inexpensive radio boards that use LoRa technology to let you send text messages off-grid without cell service or Wi-Fi.  </p>
+      <img src="images/heltec.jpg" alt="Heltec device" class="heltec-image" />
 
       <h3>Connect or simulate</h3>
       <p>Connect a compatible Meshtastic node for live mesh play, or launch <strong>Demo Mode</strong> to try the complete battle flow with simulated packets.</p>
 
-      <h3>Built for experimentation</h3>
-      <p>This early experience was created by <strong>TopEdge Dev</strong> to explore games, challenges, and richer interactions across decentralized mesh networks.</p>
+      <div class="card rules"><h2>Rules</h2><ol><li>Invite a node and build one connected shape of 2–24 squares.</li><li>Your opponent builds a shape with the same number of squares.</li><li>Each attack targets exactly three squares.</li><li>The defender returns only hit or miss outcomes.</li><li>Destroy every square to win.</li></ol></div>
 
       <label class="welcome-dismiss">
         <input type="checkbox" v-model="dismissWelcomeLongTerm" />
@@ -252,32 +275,46 @@ createApp( {
       </div>
     </div>
     <div v-if="confirmDialog" class="modal" @click.self="closeConfirm"><div class="confirm-card"><div class="eyebrow">Confirm action</div><h2 style="margin:5px 0 8px">{{confirmDialog.title}}</h2><p class="muted">{{confirmDialog.message}}</p><div class="arena-actions" style="justify-content:flex-end;margin-top:18px"><button class="btn" @click="closeConfirm">Cancel</button><button class="btn danger" @click="runConfirm">{{confirmDialog.confirmText||'Confirm'}}</button></div></div></div>
+      <div v-if="confirmDialog" class="modal" @click.self="closeConfirm"><div class="confirm-card"><div class="eyebrow">Confirm action</div><h2 style="margin:5px 0 8px">{{confirmDialog.title}}</h2><p class="muted">{{confirmDialog.message}}</p><div class="arena-actions" style="justify-content:flex-end;margin-top:18px"><button class="btn" @click="closeConfirm">Cancel</button><button class="btn danger" @click="runConfirm">{{confirmDialog.confirmText||'Confirm'}}</button></div></div></div>
    </div>`, data() {
     return {
-      showWelcomeModal:false, dismissWelcomeLongTerm:false, page:'node', connected:false, demo:false, connecting:false, connectionStage:'Disconnected', realNodesReceived:0, meshDevice:null, subscriptions:[], nodeDbTimer:null, nodeDbLoading:false, nodeDbAttempts:0, connectionToken:0, myNodeNum:null, myNodeName:'MeshStrike Operator', nodes:[], battles:[], selectedBattleId:null, search:'', nodeFilter:'all', nodePage:1, pageSize:10, selectedNode:null, profile: {
-        wins:0, losses:0
-      }, favorites:[], activity:[], logs:[], seenPackets:new Set(), sendQueue:[], sending:false, toasts:[], confirmDialog:null, Protocol
+        showWelcomeModal:false, dismissWelcomeLongTerm:false, page:'node', connected:false, demo:false, connecting:false, connectionStage:'Disconnected', realNodesReceived:0, meshDevice:null, subscriptions:[], nodeDbTimer:null, nodeDbLoading:false, nodeDbAttempts:0, connectionToken:0, messagesSentSinceConnect:0, messagesReceivedSinceConnect:0, myNodeNum:null, myNodeName:'MeshStrike Operator', nodes:[], battles:[], selectedBattleId:null, search:'', nodeFilter:'all', nodePage:1, pageSize:10, selectedNode:null, profile: {
+          wins:0, losses:0
+      }, favorites:[], activity:[], logs:[], seenPackets:new Set(), sendQueue:[], sending:false, toasts:[], confirmDialog:null, resyncCooldownSeconds:0, resyncCooldownTimer:null, Protocol
     }
   }, computed: {
     myNodeDetails() {
       return this.nodes.find(n=>u32(n.num)===u32(this.myNodeNum))|| {
       }
+    }, currentBattleOwnerKey() {
+      if(this.demo)return`demo:${u32(this.myNodeNum||0)}`;
+      if(this.connected&&this.myNodeNum!=null)return`node:${u32(this.myNodeNum)}`;
+      if(this.connected)return`session:${this.connectionToken}`;
+      return null
+    }, scopedBattles() {
+      const key=this.currentBattleOwnerKey;
+      if(!key)return[];
+      return this.battles.filter(b=>b.ownerKey===key)
     }, activeBattle() {
-      return this.battles.find(b=>b.id===this.selectedBattleId)||null
+      return this.scopedBattles.find(b=>b.id===this.selectedBattleId)||null
     }, battleState() {
       return this.activeBattle?stateOf(this.activeBattle): {
       }
     }, orderedEvents() {
       return this.activeBattle?ordered(this.activeBattle):[]
     }, incomingInvite() {
-      return this.battles.find(b=>b.role==='P2'&&stateOf(b).phase==='invited'&&b.status==='invited'&&!b.locked)||null
+      return this.scopedBattles.find(b=>b.role==='P2'&&stateOf(b).phase==='invited'&&b.status==='invited'&&!b.locked)||null
+    }, hasUsableConnection() {
+      return this.demo||(this.connected&&!!this.meshDevice)
+    }, canDoNodeActions() {
+      return this.currentBattleOwnerKey!=null
     }, filteredNodes() {
       let a=this.nodes.filter(n=>u32(n.num)!==u32(this.myNodeNum));
       const q=this.search.trim().toLowerCase();
       if(q)a=a.filter(n=>`${n.name||''} ${n.shortName||''} ${n.longName||''} ${n.id||''} ${n.num}`.toLowerCase().includes(q));
       if(this.nodeFilter!=='all')a=a.filter(n=> {
         if(this.nodeFilter==='favorites')return this.isFavorite(n);
-        const bs=this.battles.filter(b=>u32(b.opponentNum)===u32(n.num));
+        const bs=this.scopedBattles.filter(b=>u32(b.opponentNum)===u32(n.num));
         if(this.nodeFilter==='invites')return bs.some(b=>stateOf(b).phase==='invited');
         if(this.nodeFilter==='active')return bs.some(b=>['attack', 'outcome', 'waiting'].includes(stateOf(b).phase));
         if(this.nodeFilter==='turn')return bs.some(b=>stateOf(b).phase==='attack'&&stateOf(b).actor===b.role);
@@ -295,14 +332,14 @@ createApp( {
       }, {
         key:'favorites', label:'Favorites', value:this.favorites.length
       }, {
-        key:'invites', label:'Invites', value:this.battles.filter(b=>stateOf(b).phase==='invited').length
+        key:'invites', label:'Invites', value:this.scopedBattles.filter(b=>stateOf(b).phase==='invited').length
       }, {
-        key:'active', label:'Active Battles', value:this.battles.filter(b=>['attack', 'outcome', 'waiting'].includes(stateOf(b).phase)).length
+        key:'active', label:'Active Battles', value:this.scopedBattles.filter(b=>['attack', 'outcome', 'waiting'].includes(stateOf(b).phase)).length
       }, {
-        key:'turn', label:'Your Turn', value:this.battles.filter(b=>stateOf(b).phase==='attack'&&stateOf(b).actor===b.role).length
+        key:'turn', label:'Your Turn', value:this.scopedBattles.filter(b=>stateOf(b).phase==='attack'&&stateOf(b).actor===b.role).length
       }]
     }, sortedBattles() {
-      return[...this.battles].sort((a, b)=>b.updatedAt-a.updatedAt)
+      return[...this.scopedBattles].sort((a, b)=>b.updatedAt-a.updatedAt)
     }, canLock() {
       if(!this.activeBattle||this.activeBattle.locked)return false;
       const s=this.battleState;
@@ -365,6 +402,15 @@ createApp( {
       handler() {
         this.save()
       }, deep:true
+    }, currentBattleOwnerKey(nextKey, previousKey) {
+      if(previousKey&&nextKey&&previousKey!==nextKey&&previousKey.startsWith('session:')&&nextKey.startsWith('node:')) {
+        this.battles.forEach(b=> {
+          if(b.ownerKey===previousKey)b.ownerKey=nextKey
+        })
+      }
+      if(nextKey)return;
+      this.selectedBattleId=null;
+      if(this.page==='arena')this.page='node';
     }, nodeFilter() {
       this.nodePage=1
     }, search() {
@@ -374,9 +420,36 @@ createApp( {
     this.load();
     this.showWelcomeModal = !welcomeDismissed();
     this.log('MeshStrike initialized');
+  }, beforeUnmount() {
+    this.clearResyncCooldownTick();
   }, methods: {
-    stateOf, fmt:fmtTime, viewNode(n) {
+    stateOf, fmt:fmtTime, formatPercent, viewNode(n) {
       this.selectedNode=n
+    }, showDisconnectedError(action='complete this action') {
+      this.showToast('Disconnected', `Cannot ${action}. Reconnect your node or start Demo Mode.`, 'error', {
+        duration:4200
+      });
+    }, ensureNodeAction(action='do this') {
+      if(this.canDoNodeActions)return true;
+      this.showToast('Connection required', `Connect a Meshtastic node or start Demo Mode to ${action}.`, 'warn', {
+        duration:3600
+      });
+      this.page='node';
+      return false;
+    }, ensureLiveAction(action='do this') {
+      if(!this.ensureNodeAction(action))return false;
+      if(this.hasUsableConnection)return true;
+      this.connected=false;
+      this.connectionStage='Disconnected';
+      this.showDisconnectedError(action);
+      this.page='node';
+      return false;
+    }, goToPage(nextPage) {
+      if((nextPage==='nodes'||nextPage==='battles')&&!this.canDoNodeActions) {
+        this.ensureNodeAction(`open the ${nextPage} tab`);
+        return;
+      }
+      this.page=nextPage;
     }, inviteSelectedNode() {
       const n=this.selectedNode;
       if(!n)return;
@@ -399,6 +472,21 @@ createApp( {
       if(!t)return'unknown';
       const d=Math.max(0, now()-t), m=Math.floor(d/60000);
       return m<1?'now':m<60?`${m}m ago`:m<1440?`${Math.floor(m/60)}h ago`:`${Math.floor(m/1440)}d ago`
+    }, clearResyncCooldownTick() {
+      if(!this.resyncCooldownTimer)return;
+      clearInterval(this.resyncCooldownTimer);
+      this.resyncCooldownTimer=null;
+    }, startResyncCooldown(seconds=30) {
+      this.resyncCooldownSeconds=Math.max(0, Number(seconds)||30);
+      this.clearResyncCooldownTick();
+      this.resyncCooldownTimer=setInterval(()=> {
+        if(this.resyncCooldownSeconds<=1) {
+          this.resyncCooldownSeconds=0;
+          this.clearResyncCooldownTick();
+          return;
+        }
+        this.resyncCooldownSeconds-=1
+      }, 1000)
     }, closeWelcome() {
       this.showWelcomeModal=false;
       if(this.dismissWelcomeLongTerm)saveWelcomeDismissal(90);
@@ -439,6 +527,8 @@ createApp( {
       this.connecting=true;
       this.realNodesReceived=0;
       this.nodeDbAttempts=0;
+      this.messagesSentSinceConnect=0;
+      this.messagesReceivedSinceConnect=0;
       this.connectionToken++;
       const token=this.connectionToken;
       this.connectionStage='Loading Bluetooth';
@@ -503,8 +593,9 @@ createApp( {
         this.connectionStage=`Connected · ${this.realNodesReceived} nodes`;
         clearTimeout(this.nodeDbTimer);
         return
-      }if(attempt<4) {
-        const delay=attempt===1?1200:attempt===2?2500:4500;
+      }if(attempt<6) {
+        const retryDelays=[1000, 1700, 2800, 4200, 6200];
+        const delay=retryDelays[Math.min(attempt-1, retryDelays.length-1)];
         this.connectionStage=`Connected · waiting for NodeDB`;
         this.nodeDbTimer=setTimeout(()=>this.requestNodeDb('no nodes received', token), delay)
       }else {
@@ -529,9 +620,9 @@ createApp( {
         this.log('Device status', s)
       });
       sub('onMyNodeInfo', d.events?.onMyNodeInfo, i=> {
-        const raw=i?.myNodeNum??i?.my_node_num??i?.num;
-        const parsed=Number(raw);
-        if(Number.isFinite(parsed))this.myNodeNum=u32(parsed);
+        const raw=i?.myNodeNum??i?.my_node_num??i?.num??i?.user?.id;
+        const parsed=parseNodeNum(raw);
+        if(parsed!=null)this.myNodeNum=parsed;
         const user=i?.user||i?.nodeInfo?.user|| {
         };
         if(user?.longName||user?.long_name)this.myNodeName=user.longName||user.long_name;
@@ -571,10 +662,14 @@ createApp( {
       this.connected=false;
       this.demo=false;
       this.nodes=[];
+      this.messagesSentSinceConnect=0;
+      this.messagesReceivedSinceConnect=0;
       this.activityAdd('Node disconnected', 'BT')
     }, startDemo() {
       this.demo=true;
       this.connected=true;
+      this.messagesSentSinceConnect=0;
+      this.messagesReceivedSinceConnect=0;
       this.myNodeNum=0xA11CE001;
       this.myNodeName='Neon Warden';
       this.nodes=[['Ghost Relay', 0xA11CE002], ['Chrome Fox', 0xA11CE003], ['Null Signal', 0xA11CE004], ['Circuit Saint', 0xA11CE005], ['Afterimage', 0xA11CE006]].map((x, i)=>( {
@@ -644,10 +739,10 @@ createApp( {
     // Normalize incoming SDK packet shapes and apply valid MeshStrike events.
     receivePacket(p, source='unknown') {
       const text=this.extractText(p);
-      const rawFrom=this.packetField(p, ['from', 'fromNode', 'from_node', 'sender', 'senderNum']);
-      const rawTo=this.packetField(p, ['to', 'toNode', 'to_node', 'destination', 'destinationNum']);
-      const from=Number.isFinite(Number(rawFrom))?u32(Number(rawFrom)):0;
-      const to=Number.isFinite(Number(rawTo))?u32(Number(rawTo)):0;
+      const rawFrom=this.packetField(p, ['from', 'fromId', 'fromID', 'fromNode', 'from_node', 'fromNum', 'from_node_num', 'sender', 'senderNum', 'senderId']);
+      const rawTo=this.packetField(p, ['to', 'toId', 'toID', 'toNode', 'to_node', 'toNum', 'to_node_num', 'destination', 'destinationNum', 'destinationId']);
+      const from=parseNodeNum(rawFrom)??0;
+      const to=parseNodeNum(rawTo)??0;
       const packetId=p?.id??p?.packet?.id??p?.meshPacket?.id??'';
       if(!text) {
         this.log('IN packet had no decodable text', {
@@ -665,18 +760,21 @@ createApp( {
           source, from, to, myNodeNum:u32(this.myNodeNum), packetId, text
         });
         return
-      }const key=`${from}:${packetId||text}`;
+      }const key=`${from}:${packetId||'no-id'}:${text}`;
       if(this.seenPackets.has(key)) {
         this.log('IN duplicate ignored', {
           source, from, to, packetId, text
         });
         return
       }this.seenPackets.add(key);
+      setTimeout(()=>this.seenPackets.delete(key), 5000);
+      this.messagesReceivedSinceConnect++;
       this.log('IN text received', {
         source, from, to, length:text.length, text
       });
       const e=Protocol.decode(text);
       if(!e) {
+        this.activityAdd(`Message received from ${this.nodeId(from)}`, 'RX');
         this.log('IN text ignored: not valid MeshStrike', {
           text
         });
@@ -695,13 +793,14 @@ createApp( {
         this.activityAdd(`${n.name} added to favorites`, '★')
       }
     }, endDeleteBattle(b) {
+      if(!this.ensureLiveAction('end this battle'))return;
       if(!b)return;
       this.confirmDialog= {
         title:'End & delete battle?', message:`This will notify ${b.opponentName} and permanently remove battle ${b.id} from this device.`, confirmText:'End & Delete', action:()=> {
           const active=['invited', 'attack', 'outcome', 'waiting'].includes(stateOf(b).phase);
           if(active)this.sendControl(b, 'D', 'X');
           const id=b.id;
-          this.battles=this.battles.filter(x=>x.id!==id);
+          this.battles=this.battles.filter(x=>!(x.id===id&&x.ownerKey===b.ownerKey));
           this.activityAdd(`Battle ${id} ended and deleted`, 'DEL');
           this.showToast('Battle deleted', `${b.opponentName} was removed from your battle list.`, 'warn');
           if(this.selectedBattleId===id) {
@@ -711,20 +810,31 @@ createApp( {
         }
       }
     }, inviteNode(n) {
+      if(!this.ensureLiveAction('start a battle'))return;
+      const ownerKey=this.currentBattleOwnerKey;
+      if(!ownerKey)return;
       const b=blankBattle( {
-        opponentNum:n.num, opponentName:n.name, role:'P1'
+        ownerKey, opponentNum:n.num, opponentName:n.name, role:'P1'
       });
       this.battles.push(b);
       this.openBattle(b.id)
     }, openBattle(id) {
+      if(!this.ensureLiveAction('open battles'))return;
+      const battle=this.scopedBattles.find(x=>x.id===id);
+      if(!battle) {
+        this.showToast('Battle unavailable', 'This battle belongs to a different node session.', 'warn', {
+          duration:3600
+        });
+        return;
+      }
       this.selectedBattleId=id;
-      const b=this.battles.find(x=>x.id===id);
-      if(b)b.status=b.status==='viewed'?'viewed':b.status;
+      if(battle)battle.status=battle.status==='viewed'?'viewed':battle.status;
       this.page='arena'
     }, leaveArena() {
       this.selectedBattleId=null;
       this.page='battles'
     }, toggleShape(i) {
+      if(!this.ensureLiveAction('edit your battle shape'))return;
       const b=this.activeBattle;
       if(!b||b.locked||!this.canLock)return;
       const set=new Set(b.localShape);
@@ -739,6 +849,7 @@ createApp( {
         })
       }b.localShape=[...set].sort((a, c)=>a-c)
     }, lockShape() {
+      if(!this.ensureLiveAction('lock your shape'))return;
       const b=this.activeBattle;
       if(!b)return;
       const target=b.role==='P1'?b.localShape.length:this.battleState.size;
@@ -757,17 +868,21 @@ createApp( {
         this.showToast('Shape locked', 'Select three targets to accept and launch your opening attack.', 'success')
       }b.updatedAt=now()
     }, declineInvite() {
+      if(!this.ensureLiveAction('decline invites'))return;
       const b=this.activeBattle;
       this.emit(b, 'D', '', 1);
       b.status='declined'
     }, openIncoming() {
+      if(!this.ensureLiveAction('open incoming battles'))return;
       const b=this.incomingInvite;
       if(!b)return;
       b.status='setting-up';
       this.openBattle(b.id)
     }, dismissIncoming() {
+      if(!this.ensureLiveAction('manage incoming battles'))return;
       if(this.incomingInvite)this.incomingInvite.status='toast-dismissed'
     }, toggleTarget(i) {
+      if(!this.ensureLiveAction('select attack targets'))return;
       const b=this.activeBattle;
       if(!this.canAttack)return;
       const attacked=new Set(this.attackHistoryAgainstEnemy(b));
@@ -777,11 +892,12 @@ createApp( {
       else if(set.size<3)set.add(i);
       b.pendingTargets=[...set]
     }, sendAttack() {
+      if(!this.ensureLiveAction('send attacks'))return;
       const b=this.activeBattle;
       if(!this.canAttack||b.pendingTargets.length!==3)return;
       const payload=encodeCells(b.pendingTargets);
       const wasOpening=this.openingAttack;
-      const attackSeq=wasOpening?1:stateOf(b).expected;
+      const attackSeq=stateOf(b).expected;
       if(wasOpening) {
         this.log('Implicit acceptance sent as opening attack', {
           battle:b.id, targets:[...b.pendingTargets]
@@ -796,17 +912,16 @@ createApp( {
     }, scheduleBattleRecovery(b, attackSeq) {
       clearTimeout(b.recoveryTimer);
       b.recoveryTimer=setTimeout(()=> {
-        const current=this.battles.find(x=>x.id===b.id);
+        const current=this.scopedBattles.find(x=>x.id===b.id&&x.ownerKey===b.ownerKey);
         if(!current)return;
         const s=stateOf(current);
         if(!s.outMap.has(attackSeq)&&s.phase==='outcome') {
-          this.log('Automatic recovery: requesting missing outcome', {
+          this.log('Recovery check: missing outcome', {
             battle:b.id, attackSeq, expected:nextSeq(current)
           });
-          this.showToast('Checking battle link', 'The outcome is taking longer than expected. Requesting the missing update…', 'warn', {
+          this.showToast('Manual resync available', 'The outcome is taking longer than expected. Use Resync if you want to request the missing update.', 'warn', {
             battleId:b.id
-          });
-          this.sendControl(current, 'RI', (attackSeq+1).toString(36))
+          })
         }
       }, 6500)
     }, refreshBattleView() {
@@ -868,6 +983,12 @@ createApp( {
       };
       const done=(status, data)=> {
         x.b.messageStatus=status;
+        if(status==='sent') {
+          this.messagesSentSinceConnect++;
+          const target=x.b?.opponentName||this.nodeId(x.to);
+          const label=x.protocol&&x.e?this.eventName(x.e.type):'message';
+          this.activityAdd(`Sent ${label} to ${target} (${this.messagesSentSinceConnect} total)`, 'TX')
+        }
         this.log(`OUT ${status}`, data);
         setTimeout(release, Number(x.delayAfter)||450)
       };
@@ -885,6 +1006,9 @@ createApp( {
         done('failed', {
           reason:'No radio'
         });
+        this.connected=false;
+        this.connectionStage='Disconnected';
+        this.showDisconnectedError('send mesh messages');
         return
       }try {
         const result=this.meshDevice.sendText(x.text, u32(x.to), false);
@@ -1014,7 +1138,19 @@ createApp( {
       this.sendEvent(b, latest);
       return true
     }, applyRemoteEvent(e, from) {
-      let b=this.battles.find(x=>x.id===e.game);
+      const ownerKey=this.currentBattleOwnerKey;
+      if(!ownerKey) {
+        this.log('Battle packet ignored: no active node session', {event:e, from});
+        return
+      }
+      let b=this.battles.find(x=>x.id===e.game&&x.ownerKey===ownerKey);
+      if(!b) {
+        const legacy=this.battles.find(x=>x.id===e.game&&!x.ownerKey);
+        if(legacy) {
+          legacy.ownerKey=ownerKey;
+          b=legacy
+        }
+      }
       if(e.type==='I'&&b?.role==='P1') {
         this.log('Outgoing invite echo ignored', e);
         return
@@ -1022,14 +1158,21 @@ createApp( {
         // A resync request is deliberately one-way: replay our latest event,
         // but do not send another RS packet back and create a loop.
         if(!b)return this.log('Resync request for unknown battle', e);
+        b.updatedAt=now();
+        b.remoteLastSeen=now();
         this.log('Remote resync requested', {battle:b.id, from});
         this.resendLatestLocalEvent(b, 'remote resync request');
-        this.showToast('Battle resynced', `Latest update resent to ${b.opponentName}.`, 'info', {
+        this.activityAdd(`${b.opponentName}: ${this.eventName(e.type)}`, 'RX');
+        this.showToast('Sync requested', `Nodes in this battle are waiting and syncing. Latest update resent to ${b.opponentName}.`, 'warn', {
           battleId:b.id, duration:3200
         });
+        this.refreshBattleView();
         return
       }if(e.type==='RI') {
         if(!b)return this.log('Resend request for unknown battle', e);
+        b.updatedAt=now();
+        b.remoteLastSeen=now();
+        this.activityAdd(`${b.opponentName}: ${this.eventName(e.type)}`, 'RX');
         const requested=parseInt(e.payload, 36);
         const prior=eventBySeq(b, requested);
         if(prior) {
@@ -1040,12 +1183,33 @@ createApp( {
         }else this.log('Requested event unavailable', {
           requested
         });
+        this.refreshBattleView();
+        return
+      }if(e.type==='D') {
+        if(!b)return this.log('Delete request for unknown battle', e);
+        if(u32(b.opponentNum)!==from)return this.log('Sender mismatch for delete request', {
+          expected:b.opponentNum, from, event:e
+        });
+        const seenDelete=ordered(b).some(ev=>ev.type==='D'&&ev.local===false);
+        if(!seenDelete) {
+          b.events.push( {
+            ...e, seq:nextSeq(b), at:now(), local:false
+          })
+        }
+        b.status='declined';
+        b.updatedAt=now();
+        b.remoteLastSeen=now();
+        this.activityAdd(`${b.opponentName} ended the battle`, 'DEL');
+        this.showToast('Battle ended', `${b.opponentName} ended this battle.`, 'warn', {
+          battleId:b.id, duration:5000
+        });
+        this.refreshBattleView();
         return
       }if(!b) {
         if(e.type!=='I')return this.log('Unknown battle event ignored', e);
         const node=this.nodes.find(n=>u32(n.num)===from);
         b=blankBattle( {
-          id:e.game, opponentNum:from, opponentName:node?.name||this.nodeId(from), role:'P2', shapeSize:Number(e.payload), status:'invited'
+          id:e.game, ownerKey, opponentNum:from, opponentName:node?.name||this.nodeId(from), role:'P2', shapeSize:Number(e.payload), status:'invited'
         });
         this.battles.push(b)
       }if(u32(b.opponentNum)!==from)return this.log('Sender mismatch', e);
@@ -1057,7 +1221,9 @@ createApp( {
         this.log('Missing event detected', {
           expected, received:e.seq
         });
-        this.sendControl(b, 'RI', expected.toString(36));
+        this.showToast('Manual resync available', `Missing battle traffic was detected. Use Resync if you want to request sequence ${expected.toString(36)}.`, 'warn', {
+          battleId:b.id
+        });
         return
       }if(e.seq<expected)return;
       b.events.push( {
@@ -1092,24 +1258,35 @@ createApp( {
         })
       }
     }, sendControl(b, type, payload) {
+      const controlSeq=nextSeq(b);
       const e= {
-        game:b.id, seq:0, type, payload, at:now(), local:true
+        game:b.id, seq:controlSeq, type, payload, at:now(), local:true
       };
       this.sendEvent(b, e)
     }, resyncBattle() {
+      if(!this.ensureLiveAction('resync battles'))return;
       const b=this.activeBattle;
       if(!b)return;
+      if(this.resyncCooldownSeconds>0) {
+        this.showToast('Please wait', `Resync can be used again in ${this.resyncCooldownSeconds}s.`, 'warn', {
+          battleId:b.id, duration:2200
+        });
+        return;
+      }
 
       // First replay this device's latest meaningful event. Then ask the other
       // player to do the same. The recipient handles RS without replying with
       // another RS packet, preventing an endless resync loop.
       const resent=this.resendLatestLocalEvent(b, 'manual resync');
+      const expectedNow=stateOf(b).expected;
       this.sendControl(b, 'RS', 'LATEST');
+      this.sendControl(b, 'RI', expectedNow.toString(36));
+      this.startResyncCooldown(30);
       this.showToast(
         'Resync started',
         resent
-          ? `Your latest update was resent. ${b.opponentName} was asked to resend theirs.`
-          : `${b.opponentName} was asked to resend their latest update.`,
+          ? `Your latest update was resent. ${b.opponentName} was asked to resend theirs and sequence ${expectedNow.toString(36)}.`
+          : `${b.opponentName} was asked to resend their latest update and sequence ${expectedNow.toString(36)}.`,
         'info',
         {battleId:b.id, duration:4500}
       )
@@ -1180,7 +1357,7 @@ createApp( {
       const s=stateOf(b);
       return`${s.p1Hits}/${s.size||0} vs ${s.p2Hits}/${s.size||0} · ${fmtTime(b.updatedAt)}`
     }, battleBadge(n) {
-      const bs=this.battles.filter(b=>u32(b.opponentNum)===u32(n.num));
+      const bs=this.scopedBattles.filter(b=>u32(b.opponentNum)===u32(n.num));
       const b=bs.sort((a, c)=>c.updatedAt-a.updatedAt)[0];
       return b? {
         text:this.battleStatus(b), class:this.battleClass(b)

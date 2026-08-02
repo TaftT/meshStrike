@@ -46,6 +46,11 @@ select {
   padding-bottom:84px
 }
 
+a {
+  color:var(--cyan);
+  text-decoration:none
+}
+
 /* Header and navigation */
 .header {
   position:sticky;
@@ -105,7 +110,9 @@ select {
   padding:13px 17px;
   min-height:46px;
   cursor:pointer;
-  font-weight:700
+  font-weight:700;
+  display:flex;
+  justify-content:center;
 }
 .icon-btn {
   padding:11px 14px;
@@ -201,6 +208,15 @@ select {
 .card h3 {
   margin:0 0 10px
 }
+.activity-card {
+  display:flex;
+  flex-direction:column
+}
+.activity-list {
+  max-height:300px;
+  overflow:auto;
+  padding-right:2px
+}
 .muted {
   color:var(--muted)
 }
@@ -240,6 +256,18 @@ select {
 .battle-row:last-child,
 .activity-row:last-child {
   border-bottom:0
+}
+.battle-row.locked {
+  opacity:.6;
+  cursor:not-allowed!important
+}
+.heltec-image{
+  display:block;
+  width:100%;
+  max-width:300px;
+  height:auto;
+  border-radius:10px;
+  margin:12px auto 0;
 }
 .node-avatar {
   width:42px;
@@ -356,6 +384,12 @@ select {
   gap:10px;
   margin-bottom:12px
 }
+.battle-title-row {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap
+}
 
 /* Battle arena */
 .board-wrap {
@@ -454,6 +488,15 @@ select {
 .sticky-battle-actions .btn {
   min-width:150px
 }
+.btn.btn-subtle {
+  min-width:120px;
+  border-color:#30506d;
+  background:#09131d;
+  color:#c5d7e6
+}
+.btn.btn-subtle:hover {
+  border-color:var(--cyan)
+}
 .notice {
   padding:10px 12px;
   border-left:3px solid var(--cyan);
@@ -484,6 +527,50 @@ select {
   white-space:pre-wrap;
   overflow-wrap:anywhere
 }
+.activity-list,
+.modal,
+.modal-card,
+.confirm-card,
+.logs,
+.desktop-dashboard>section {
+  scrollbar-width:thin;
+  scrollbar-color:rgba(53, 231, 255, .55) rgba(7, 16, 25, .7)
+}
+
+.activity-list::-webkit-scrollbar,
+.modal::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar,
+.confirm-card::-webkit-scrollbar,
+.logs::-webkit-scrollbar,
+.desktop-dashboard>section::-webkit-scrollbar {
+  width:10px;
+  height:10px
+}
+
+.activity-list::-webkit-scrollbar-track,
+.modal::-webkit-scrollbar-track,
+.modal-card::-webkit-scrollbar-track,
+.confirm-card::-webkit-scrollbar-track,
+.logs::-webkit-scrollbar-track,
+.desktop-dashboard>section::-webkit-scrollbar-track {
+ 
+  border:1px solid rgba(33, 50, 71, .5);
+  border-radius:999px
+}
+
+.activity-list::-webkit-scrollbar-thumb,
+.modal::-webkit-scrollbar-thumb,
+.modal-card::-webkit-scrollbar-thumb,
+.confirm-card::-webkit-scrollbar-thumb,
+.logs::-webkit-scrollbar-thumb,
+.desktop-dashboard>section::-webkit-scrollbar-thumb {
+  
+  border:2px solid rgba(7, 16, 25, .9);
+  border-radius:999px
+}
+
+
+
 .log-line {
   padding:4px 0;
   border-bottom:1px solid #101a24
@@ -576,7 +663,8 @@ select {
   0,
   0,
   .72);
-  padding:14px
+  padding:14px;
+  overflow-y:auto
 }
 .node-row.clickable {
   cursor:pointer
@@ -636,6 +724,7 @@ select {
 .modal-card {
   width:min(520px,
   100%);
+  max-height:calc(100vh - 28px);
   background:var(--panel);
   border:1px solid var(--pink);
   border-radius:16px;
@@ -643,7 +732,8 @@ select {
   box-shadow:0 0 42px rgba(255,
   60,
   172,
-  .2)
+  .2);
+  overflow:auto
 }
 .footer-link {
   display: flex;
@@ -660,6 +750,7 @@ select {
 .welcome-card {
   max-width:520px;
   line-height:1.6;
+  max-height:min(86vh, 820px)
 }
 .welcome-card p {
   color:var(--muted);
@@ -809,6 +900,7 @@ select {
 .confirm-card {
   width:min(440px,
   100%);
+  max-height:calc(100vh - 28px);
   background:var(--panel);
   border:1px solid var(--danger);
   border-radius:16px;
@@ -816,7 +908,8 @@ select {
   box-shadow:0 20px 60px rgba(0,
   0,
   0,
-  .65)
+  .65);
+  overflow:auto
 }
 @keyframes toastIn {
   from {
